@@ -48,7 +48,7 @@ function fakeBackend(confirm: (paymentId: string, poll: number) => { status: num
       const n = (polls.get(id) ?? 0) + 1;
       polls.set(id, n);
       const answer = confirm(id, n);
-      return json(answer.status, answer.body);
+      return json(answer.status, answer.status === 200 ? { id, amount: 75500, currency: 'KES', ...(answer.body as object) } : answer.body);
     }
     if (url.endsWith('/select')) {
       selects += 1;

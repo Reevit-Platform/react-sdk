@@ -18,7 +18,7 @@ function mockReevitApi(statuses: string[]) {
       );
     }
     const status = statuses.shift() ?? 'requires_action';
-    return new Response(JSON.stringify({ id: 'pay_1', status }), { status: 200 });
+    return new Response(JSON.stringify({ id: 'pay_1', amount: 1000, currency: 'GHS', status }), { status: 200 });
   });
   vi.stubGlobal('fetch', fetchMock);
   return { fetchMock, calls };

@@ -20,7 +20,8 @@ import {
   cacheIntentPromise,
   cacheIntentResponse,
   clearIntentCacheEntry,
-  resolveIntentIdentity,
+  createIntentScope,
+  matchesPaymentConfirmation,
   type PaymentIntentResponse,
 } from '@reevit/core';
 import { SDK_VERSION } from '../version';
@@ -84,11 +85,13 @@ function buildPaymentLinkError(response: Response, data: any): PaymentError {
 function reevitReducer(state: ReevitState, action: ReevitAction): ReevitState {
   switch (action.type) {
     case 'INIT_START':
-      return { ...state, status: 'loading', error: null };
+      return { ...state, status: 'loading', result: null, error: null };
     case 'INIT_SUCCESS':
       return {
         ...state,
         status: 'ready',
+        result: null,
+        error: null,
         paymentIntent: action.payload,
         selectedMethod:
           state.selectedMethod && action.payload.availableMethods?.includes(state.selectedMethod)
@@ -419,6 +422,18 @@ function mapToPaymentIntent(
 }
 
 export function useReevit(options: UseReevitOptions) {
+  const { completeVerifiedPayment: _internal, ...checkout } = useCheckout(options);
+  // Compatibility entry point. Caller-supplied results are hints, never proof of payment.
+  const completePayment = useCallback((result: PaymentResult) => {
+    if (!checkout.paymentIntent || result.status !== 'success' ||
+        !matchesPaymentConfirmation(checkout.paymentIntent, { ...result, id: result.paymentId })) return;
+    return checkout.processPayment({ reference: result.reference, pspReference: result.pspReference });
+  }, [checkout.paymentIntent, checkout.processPayment]);
+  return { ...checkout, completePayment };
+}
+
+/** Internal checkout controller. Only built-in direct panels can submit a verified attempt. */
+export function useCheckout(options: UseReevitOptions) {
   const { config, onSuccess, onError, onClose, onStateChange, apiBaseUrl } = options;
   const [state, dispatch] = useReducer(reevitReducer, {
     ...initialState,
@@ -444,17 +459,61 @@ export function useReevit(options: UseReevitOptions) {
   );
   const initRequestIdRef = useRef(0);
 
+  // Settling a provider's "success" can outlive the component; stop on unmount, reset or close.
+  const settleControllerRef = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
+  const retired = useRef(new Set<string>());
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      initRequestIdRef.current += 1;
+      settleControllerRef.current?.abort();
+    };
+  }, []);
+
+  const [confirmation, setConfirmationState] = useState<Confirmation>('idle');
+  const confirmationRef = useRef<Confirmation>('idle');
+  const setConfirmation = useCallback((next: Confirmation) => {
+    confirmationRef.current = next;
+    setConfirmationState(next);
+  }, []);
+
+  const [intentScope] = useState(createIntentScope);
+  const completed = useRef(new Set<string>());
+  const invalidate = useCallback(() => {
+    settleControllerRef.current?.abort();
+    setConfirmation('idle');
+    initRequestIdRef.current += 1;
+  }, [setConfirmation]);
+
+  const completeVerifiedPayment = useCallback((result: PaymentResult) => {
+    if (!mounted.current || retired.current.has(result.paymentId) || completed.current.has(result.paymentId)) return;
+    completed.current.add(result.paymentId);
+    invalidate();
+    intentScope.finish();
+    dispatch({ type: 'PROCESS_SUCCESS', payload: result });
+    // A merchant callback exception cannot change the payment outcome.
+    try {
+      onSuccess?.(result);
+    } catch {
+      console.error('[useReevit] Merchant onSuccess callback threw.');
+    }
+  }, [intentScope, invalidate, onSuccess]);
+
   // Update state if config.initialPaymentIntent changes
   useEffect(() => {
     if (config.initialPaymentIntent) {
       if (!state.paymentIntent || state.paymentIntent.id !== config.initialPaymentIntent.id) {
+        invalidate();
         dispatch({ type: 'INIT_SUCCESS', payload: config.initialPaymentIntent });
         resolvedIntentKeyRef.current = `initial:${config.initialPaymentIntent.id}`;
       }
     } else if (resolvedIntentKeyRef.current?.startsWith('initial:')) {
+      invalidate();
       resolvedIntentKeyRef.current = null;
     }
-  }, [config.initialPaymentIntent, state.paymentIntent?.id]);
+  }, [config.initialPaymentIntent, state.paymentIntent?.id, invalidate]);
 
   // Initialize API client
   if (!apiClientRef.current) {
@@ -531,7 +590,7 @@ export function useReevit(options: UseReevitOptions) {
             }
           : config;
 
-        const identity = resolveIntentIdentity({
+        const identity = intentScope.resolve({
           config: identityConfig as any,
           method: paymentMethod as any,
           preferredProvider: options?.preferredProvider,
@@ -545,7 +604,8 @@ export function useReevit(options: UseReevitOptions) {
           return stateRef.current.paymentIntent;
         }
 
-        requestId = ++initRequestIdRef.current;
+        invalidate();
+        requestId = initRequestIdRef.current;
 
         if (stateRef.current.status !== 'loading') {
           dispatch({ type: 'INIT_START' });
@@ -678,23 +738,12 @@ export function useReevit(options: UseReevitOptions) {
         return undefined;
       }
     },
-    [config, onError, apiBaseUrl]
+    [config, onError, apiBaseUrl, intentScope, invalidate]
   );
 
   // Select payment method
   const selectMethod = useCallback((method: PaymentMethod) => {
     dispatch({ type: 'SELECT_METHOD', payload: method });
-  }, []);
-
-  // Settling a provider's "success" can outlive the component; stop on unmount, reset or close.
-  const settleControllerRef = useRef<AbortController | null>(null);
-  useEffect(() => () => settleControllerRef.current?.abort(), []);
-
-  const [confirmation, setConfirmationState] = useState<Confirmation>('idle');
-  const confirmationRef = useRef<Confirmation>('idle');
-  const setConfirmation = useCallback((next: Confirmation) => {
-    confirmationRef.current = next;
-    setConfirmationState(next);
   }, []);
 
   // Process payment - called after a PSP bridge reports success.
@@ -708,8 +757,12 @@ export function useReevit(options: UseReevitOptions) {
         return;
       }
 
+      const intent = state.paymentIntent;
+      if (!mounted.current || retired.current.has(intent.id) || completed.current.has(intent.id) || stateRef.current.paymentIntent?.id !== intent.id ||
+          stateRef.current.status === 'closed' || stateRef.current.status === 'loading' ||
+          confirmationRef.current !== 'idle') return;
+      setConfirmation('confirming');
       dispatch({ type: 'PROCESS_START' });
-      settleControllerRef.current?.abort();
       const controller = new AbortController();
       settleControllerRef.current = controller;
 
@@ -730,7 +783,11 @@ export function useReevit(options: UseReevitOptions) {
         const clientSecret = state.paymentIntent.clientSecret;
         const confirm = async () => {
           try {
-            return await (clientSecret ? apiClient.confirmPaymentIntent(paymentId, clientSecret) : apiClient.confirmPayment(paymentId));
+            const response = await (clientSecret ? apiClient.confirmPaymentIntent(paymentId, clientSecret) : apiClient.confirmPayment(paymentId));
+            if (response.data && (!matchesPaymentConfirmation(intent, response.data) || typeof response.data.status !== 'string')) {
+              return { data: undefined, error: undefined };
+            }
+            return response;
           } catch {
             return { error: { code: 'network_error', message: 'Could not reach Reevit.', recoverable: true } as PaymentError };
           }
@@ -750,7 +807,6 @@ export function useReevit(options: UseReevitOptions) {
 
         let confirmed = first.data;
         if (first.error || (confirmed?.status !== 'succeeded' && !isPaymentFailure(confirmed?.status))) {
-          setConfirmation('confirming');
           onStateChange?.('confirming');
           const settled = await pollPaymentStatus({
             check: confirm,
@@ -758,7 +814,7 @@ export function useReevit(options: UseReevitOptions) {
             intervalMs: CONFIRM_INTERVAL_MS,
             timeoutMs: CONFIRM_TIMEOUT_MS,
           });
-          if (settled.kind === 'aborted') return;
+          if (controller.signal.aborted || settled.kind === 'aborted') return;
           if (settled.kind === 'timeout') {
             // Not failed, not paid: leave it to the webhook. No retry, no onError, no onSuccess.
             setConfirmation('unconfirmed');
@@ -786,14 +842,12 @@ export function useReevit(options: UseReevitOptions) {
           currency: state.paymentIntent.currency,
           paymentMethod: state.selectedMethod,
           psp: state.paymentIntent.recommendedPsp,
-          pspReference: (paymentData.pspReference as string) ||
-            (confirmed?.provider_ref_id as string) || '',
+          pspReference: confirmed.provider_ref_id || (paymentData.pspReference as string) || '',
           status: 'success',
           metadata: { ...paymentData, backend_status: confirmed?.status },
         };
 
-        dispatch({ type: 'PROCESS_SUCCESS', payload: result });
-        onSuccess?.(result);
+        completeVerifiedPayment(result);
       } catch (err) {
         fail({
           code: 'PAYMENT_FAILED',
@@ -803,21 +857,7 @@ export function useReevit(options: UseReevitOptions) {
         });
       }
     },
-    [state.paymentIntent, state.selectedMethod, onSuccess, onError, onStateChange, setConfirmation]
-  );
-
-  /**
-   * A payment the backend itself reported as `succeeded` (Reevit's own mobile money
-   * screens read it from the status route). No further confirmation is needed.
-   */
-  const completePayment = useCallback(
-    (result: PaymentResult) => {
-      settleControllerRef.current?.abort();
-      setConfirmation('idle');
-      dispatch({ type: 'PROCESS_SUCCESS', payload: result });
-      onSuccess?.(result);
-    },
-    [onSuccess, setConfirmation]
+    [state.paymentIntent, state.selectedMethod, completeVerifiedPayment, onError, onStateChange, setConfirmation]
   );
 
   // Handle PSP bridge success (called by PSP bridge components)
@@ -831,54 +871,35 @@ export function useReevit(options: UseReevitOptions) {
   // Handle PSP bridge failure
   const handlePspError = useCallback(
     (error: PaymentError) => {
+      const id = state.paymentIntent?.id;
+      if (!mounted.current || confirmationRef.current !== 'idle' || stateRef.current.status === 'closed' ||
+          id !== stateRef.current.paymentIntent?.id || (id && (retired.current.has(id) || completed.current.has(id)))) return;
       dispatch({ type: 'PROCESS_ERROR', payload: error });
       onError?.(error);
     },
-    [onError]
+    [onError, state.paymentIntent]
   );
 
-  // Reset checkout
-  const reset = useCallback(async () => {
-    settleControllerRef.current?.abort();
-    // Cancel the existing payment intent if it exists and is still pending, unless
-    // the provider already said it was paid: that payment must be left to settle.
-    if (state.paymentIntent && state.status !== 'success' && confirmationRef.current === 'idle') {
-      try {
-        const apiClient = apiClientRef.current;
-        if (apiClient) {
-          await apiClient.cancelPaymentIntent(state.paymentIntent.id);
-        }
-      } catch {
-        // Silently ignore cancel errors
-      }
-    }
-
-    setConfirmation('idle');
+  // Retire the attempt synchronously. A slow cancellation must never close a newer checkout.
+  const endCheckout = useCallback(async (action: 'RESET' | 'CLOSE') => {
+    const current = stateRef.current;
+    if (!mounted.current || current.status === 'closed') return;
+    const id = current.paymentIntent?.id;
+    const cancel = id && !retired.current.has(id) && !completed.current.has(id)
+      && current.status !== 'success' && confirmationRef.current === 'idle';
+    if (id) retired.current.add(id);
+    invalidate();
+    intentScope.finish();
     resolvedIntentKeyRef.current = null;
-    initRequestIdRef.current += 1;
-    dispatch({ type: 'RESET' });
-  }, [state.paymentIntent, state.status, setConfirmation]);
+    stateRef.current = reevitReducer(current, { type: action });
+    dispatch({ type: action });
+    const pending = cancel ? apiClientRef.current?.cancelPaymentIntent(id).catch(() => undefined) : undefined;
+    if (action === 'CLOSE') onClose?.();
+    await pending;
+  }, [intentScope, invalidate, onClose]);
 
-  // Close checkout
-  const close = useCallback(async () => {
-    settleControllerRef.current?.abort();
-    // Cancel the payment intent if it exists and is still pending, unless the
-    // provider already said it was paid: that payment must be left to settle.
-    if (state.paymentIntent && state.status !== 'success' && confirmationRef.current === 'idle') {
-      try {
-        const apiClient = apiClientRef.current;
-        if (apiClient) {
-          await apiClient.cancelPaymentIntent(state.paymentIntent.id);
-        }
-      } catch {
-        // Silently ignore cancel errors
-      }
-    }
-
-    setConfirmation('idle');
-    dispatch({ type: 'CLOSE' });
-    onClose?.();
-  }, [onClose, state.paymentIntent, state.status, setConfirmation]);
+  const reset = useCallback(() => endCheckout('RESET'), [endCheckout]);
+  const close = useCallback(() => endCheckout('CLOSE'), [endCheckout]);
 
   return {
     // State
@@ -893,7 +914,7 @@ export function useReevit(options: UseReevitOptions) {
     initialize,
     selectMethod,
     processPayment,
-    completePayment,
+    completeVerifiedPayment,
     handlePspSuccess,
     handlePspError,
     reset,

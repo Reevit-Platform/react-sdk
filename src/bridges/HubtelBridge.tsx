@@ -8,6 +8,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { PaymentMethod, PaymentResult, PaymentError } from '../types';
+import { matchesPaymentConfirmation } from '@reevit/core';
 import { createReevitClient } from '../api/client';
 import { LoadingState } from '../components/LoadingState';
 import { Scope } from '../components/Scope';
@@ -97,7 +98,8 @@ export function HubtelBridge({
         const { data, error } = clientSecret
           ? await client.confirmPaymentIntent(paymentId, clientSecret)
           : await client.confirmPayment(paymentId);
-        return { status: data?.status, error };
+        const matches = matchesPaymentConfirmation({ id: paymentId, amount, currency: currency || 'GHS' }, data);
+        return { status: matches ? data?.status : undefined, error };
       },
       onOpen: () => {
         if (!cancelled) setStage('open');
@@ -127,7 +129,7 @@ export function HubtelBridge({
       cancelled = true;
       handle.cancel();
     };
-  }, [started, paymentId, clientSecret, publicKey, apiBaseUrl]);
+  }, [started, paymentId, clientSecret, publicKey, apiBaseUrl, amount, currency]);
 
   if (stage === 'idle') {
     return (
@@ -173,8 +175,9 @@ export function openHubtelPopup(config: {
   merchantAccount?: string | number;
   /** @deprecated Ignored. */
   description?: string;
-  /** @deprecated Ignored. */
+  /** Expected payment amount in minor units. */
   amount?: number;
+  currency?: string;
   /** @deprecated Ignored. */
   clientReference?: string;
   /** @deprecated Ignored. */
@@ -192,6 +195,13 @@ export function openHubtelPopup(config: {
 
   if (config.paymentId) {
     const paymentId = config.paymentId;
+    const amount = config.amount;
+    if (amount === undefined || !Number.isSafeInteger(amount) || amount <= 0) {
+      const error = { code: 'INVALID_AMOUNT', message: 'Supply the expected payment amount in minor units.', recoverable: false };
+      if (config.onError) config.onError(error);
+      else config.onClose?.();
+      return;
+    }
     const client = createReevitClient({ publicKey: config.publicKey, baseUrl: config.apiBaseUrl });
     startHubtelHostedCheckout({
       clientSecret: config.clientSecret,
@@ -205,7 +215,8 @@ export function openHubtelPopup(config: {
         const { data, error } = config.clientSecret
           ? await client.confirmPaymentIntent(paymentId, config.clientSecret)
           : await client.confirmPayment(paymentId);
-        return { status: data?.status, error };
+        const matches = matchesPaymentConfirmation({ id: paymentId, amount, currency: config.currency ?? 'GHS' }, data);
+        return { status: matches && typeof data?.status === 'string' ? data.status : undefined, error };
       },
       onSuccess: ({ status, checkoutId }) =>
         config.onSuccess?.({ paymentId, status, checkoutId, psp: 'hubtel' }),

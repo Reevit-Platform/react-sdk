@@ -11,7 +11,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ReevitAPIClient } from '@reevit/core';
+import { ReevitAPIClient, matchesPaymentConfirmation } from '@reevit/core';
 import { Scope } from '../components/Scope';
 import { pollPaymentStatus } from '../utils/pollPaymentStatus';
 
@@ -22,6 +22,8 @@ const POLL_TIMEOUT_MS = 120_000;
 export interface MPesaBridgeProps {
   /** The payment the STK push was sent for. */
   paymentId: string;
+  amount: number;
+  currency?: string;
   /** The payment's client secret, for the public confirm-intent route. */
   clientSecret?: string;
   /** Public key, used only when there is no client secret. */
@@ -68,6 +70,8 @@ const FAILURE_COPY: Record<Failure['kind'], { title: string; message: string; co
 
 export function MPesaBridge({
   paymentId,
+  amount,
+  currency,
   clientSecret,
   publicKey,
   apiBaseUrl,
@@ -89,7 +93,12 @@ export function MPesaBridge({
     const client = new ReevitAPIClient({ publicKey, baseUrl: apiBaseUrl });
 
     void pollPaymentStatus({
-      check: () => (clientSecret ? client.confirmPaymentIntent(paymentId, clientSecret) : client.confirmPayment(paymentId)),
+      check: async () => {
+        const response = await (clientSecret ? client.confirmPaymentIntent(paymentId, clientSecret) : client.confirmPayment(paymentId));
+        const data = response.data;
+        if (data && !matchesPaymentConfirmation({ id: paymentId, amount, currency: currency ?? 'KES' }, data)) return {};
+        return response;
+      },
       signal: controller.signal,
       intervalMs: POLL_INTERVAL_MS,
       timeoutMs: POLL_TIMEOUT_MS,
@@ -106,7 +115,7 @@ export function MPesaBridge({
     });
 
     return () => controller.abort();
-  }, [paymentId, clientSecret, publicKey, apiBaseUrl, reference]);
+  }, [paymentId, clientSecret, publicKey, apiBaseUrl, reference, amount, currency]);
 
   const shownPhone = formatKenyaPhone(phoneNumber);
 

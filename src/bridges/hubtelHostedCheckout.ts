@@ -346,7 +346,7 @@ export function startHubtelHostedCheckout(options: StartHubtelCheckoutOptions): 
           // Anything else (network, 5xx, rate limit) is transient: keep polling.
           return 'pending';
         }
-        const outcome = classifyPaymentStatus(status);
+        const outcome = status === 'succeeded' ? 'succeeded' : classifyPaymentStatus(status) === 'failed' ? 'failed' : 'pending';
         if (outcome === 'succeeded') {
           succeed(status as string, checkoutId);
         } else if (outcome === 'failed') {
@@ -413,8 +413,9 @@ export function startHubtelHostedCheckout(options: StartHubtelCheckoutOptions): 
 
     const initial = classifyPaymentStatus(hosted.status);
     if (initial === 'succeeded') {
-      succeed(hosted.status as string, checkoutId);
-      return;
+      // The session does not include the confirmed amount. Verify before delivery.
+      await checkNow();
+      if (finished) return;
     }
     if (initial === 'failed') {
       fail({ code: 'PAYMENT_FAILED', message: 'The payment was not completed.', recoverable: true });
