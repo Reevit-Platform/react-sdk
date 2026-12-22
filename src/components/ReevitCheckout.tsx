@@ -9,7 +9,7 @@
 
 import { useEffect, useState, useCallback, useMemo, useRef, createContext, useContext } from 'react';
 import type { ReevitCheckoutProps, PaymentMethod, MobileMoneyFormData, PaymentError, CheckoutProviderOption, MethodOption } from '../types';
-import { useReevit } from '../hooks/useReevit';
+import { useCheckout } from '../hooks/useReevit';
 import { useDirectCharge, FAILOVER_DONE, type DirectInput } from '../hooks/useDirectCharge';
 import { useDirectBank } from '../hooks/useDirectBank';
 import { createDirectChargeClient, type BankDetails, type PublicAttempt } from '../api/direct';
@@ -136,6 +136,7 @@ export function ReevitCheckout({
   const successTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** onSuccess is delivered exactly once per payment, by the timer, Done, or closing the receipt. */
   const successDeliveredRef = useRef(false);
+  const pendingSuccess = useRef<(() => void) | null>(null);
   /** Guards double taps while an intent is being created. */
   const pickingRef = useRef(false);
   /**
@@ -154,16 +155,28 @@ export function ReevitCheckout({
     }
   }, []);
 
-  const deliverSuccess = useCallback(
+  const notifySuccess = useCallback(
     (paymentResult: Parameters<NonNullable<typeof onSuccess>>[0]) => {
       clearSuccessTimer();
       if (!successDeliveredRef.current) {
         successDeliveredRef.current = true;
-        onSuccess?.(paymentResult);
+        pendingSuccess.current = null;
+        try {
+          onSuccess?.(paymentResult);
+        } catch {
+          console.error('[ReevitCheckout] Merchant onSuccess callback threw.');
+        }
       }
+    },
+    [clearSuccessTimer, onSuccess]
+  );
+
+  const deliverSuccess = useCallback(
+    (paymentResult: Parameters<typeof notifySuccess>[0]) => {
+      notifySuccess(paymentResult);
       setIsOpen(false);
     },
-    [clearSuccessTimer, onSuccess, setIsOpen]
+    [notifySuccess, setIsOpen]
   );
 
   const {
@@ -176,10 +189,10 @@ export function ReevitCheckout({
     initialize,
     selectMethod,
     processPayment,
-    completePayment,
+    completeVerifiedPayment,
     reset,
     close: closeCheckout,
-  } = useReevit({
+  } = useCheckout({
     config: {
       publicKey,
       sessionSecret,
@@ -202,6 +215,7 @@ export function ReevitCheckout({
       clearSuccessTimer();
 
       if (successDelayMs > 0) {
+        pendingSuccess.current = () => notifySuccess(paymentResult);
         successTimeoutRef.current = setTimeout(() => {
           successTimeoutRef.current = null;
           deliverSuccess(paymentResult);
@@ -303,7 +317,7 @@ export function ReevitCheckout({
     onSuccess: (attempt: PublicAttempt, input: DirectInput | null) => {
       const label = input?.network ? NETWORK_LABEL[input.network] : undefined;
       receiptMethodRef.current = input && label ? `${label} · ${formatPayerPhone(input.phone)}` : null;
-      completePayment({
+      completeVerifiedPayment({
         paymentId: attempt.id,
         reference: reference || '',
         amount: attempt.amount,
@@ -325,7 +339,7 @@ export function ReevitCheckout({
     provider: bankSelection?.provider.provider ?? '',
     onSuccess: (attempt: PublicAttempt, details: BankDetails | null) => {
       receiptBankRef.current = details?.bank ? `Bank transfer · ${details.bank}` : null;
-      completePayment({
+      completeVerifiedPayment({
         paymentId: attempt.id,
         reference: reference || '',
         amount: attempt.amount,
@@ -376,26 +390,27 @@ export function ReevitCheckout({
     clearSuccessTimer();
     pickTokenRef.current += 1;
     closeCheckout();
-    setIsOpen(false);
     setStage('list');
     setMomoData(null);
     setSelectedProvider(null);
     setPspError(null);
     setConfirmLeave(false);
     resetCharge();
-  }, [clearSuccessTimer, closeCheckout, resetCharge, setIsOpen]);
+  }, [clearSuccessTimer, closeCheckout, resetCharge]);
 
   // Closing from outside (a controlled `isOpen`) must also stop any prompt being followed.
   useEffect(() => {
-    if (!isOpen) resetCharge();
+    if (!isOpen) {
+      pickTokenRef.current += 1;
+      resetCharge();
+    }
   }, [isOpen, resetCharge]);
 
   useEffect(() => {
     return () => {
-      if (successTimeoutRef.current) {
-        clearTimeout(successTimeoutRef.current);
-        successTimeoutRef.current = null;
-      }
+      pickTokenRef.current += 1;
+      // Flush a verified receipt without updating the unmounted component.
+      pendingSuccess.current?.();
     };
   }, []);
 
@@ -514,30 +529,36 @@ export function ReevitCheckout({
     [charge, directSelection]
   );
 
+  // A provider may retain its callbacks after dismissal or another selection.
+  const bridgeToken = pickTokenRef.current;
   // Handle PSP callback
   const handlePSPSuccess = useCallback(
     (pspResult: any) => {
-      processPayment({ ...pspResult, momoData });
+      if (bridgeToken !== pickTokenRef.current) return;
+      pickTokenRef.current += 1;
+      void processPayment({ ...pspResult, momoData });
     },
-    [processPayment, momoData]
+    [processPayment, momoData, bridgeToken]
   );
 
   // A provider window failed outright: report it and show the failure panel.
   const handlePSPError = useCallback(
     (err: any) => {
+      if (bridgeToken !== pickTokenRef.current) return;
       pickTokenRef.current += 1;
       setStage('list');
       setPspError(err as PaymentError);
       onError?.(err);
     },
-    [onError]
+    [onError, bridgeToken]
   );
 
   // The provider window was dismissed: back to the list.
   const handlePSPClose = useCallback(() => {
+    if (bridgeToken !== pickTokenRef.current) return;
     pickTokenRef.current += 1;
     setStage('list');
-  }, []);
+  }, [bridgeToken]);
 
   // Back chevron on a detail panel
   const handlePanelBack = useCallback(() => {
@@ -819,6 +840,8 @@ export function ReevitCheckout({
           <MPesaBridge
             // A new payment is a new prompt: start its poll from scratch.
             key={paymentIntent?.id}
+            amount={displayAmount}
+            currency={paymentIntent?.currency}
             paymentId={paymentIntent?.id || ''}
             clientSecret={paymentIntent?.clientSecret}
             publicKey={publicKey}
@@ -829,7 +852,7 @@ export function ReevitCheckout({
             onRetry={momoData ? () => handleMomoSubmit(momoData) : undefined}
             onSuccess={handlePSPSuccess}
             // The bridge shows its own failure panel, so only report the failure.
-            onError={(err) => onError?.(err as PaymentError)}
+            onError={(err) => { if (bridgeToken === pickTokenRef.current) onError?.(err as PaymentError); }}
           />
         );
       case 'stripe':
@@ -843,6 +866,7 @@ export function ReevitCheckout({
             onSuccess={handlePSPSuccess}
             // Card typos are shown inline by the bridge; only a failed load replaces the form.
             onError={(err) => {
+              if (bridgeToken !== pickTokenRef.current) return;
               if (err.code === 'STRIPE_INIT_ERROR' || err.code === 'NOT_INITIALIZED') handlePSPError(err);
               else onError?.(err as PaymentError);
             }}
