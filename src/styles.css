@@ -199,6 +199,17 @@
 .reevit-note { margin: 14px 0 0; width: 100%; font-size: 13px; line-height: 1.5; color: var(--rv-fg3); text-align: left; }
 .reevit-code-form { margin-top: 20px; }
 
+/* confirming: the receipt that is about to arrive, as shimmering lines */
+.reevit-confirming-text { min-height: 76px; }
+.reevit-confirming[data-phase="slow"] .reevit-confirming-text { animation: reevit-l-up .22s var(--rv-ease) both; }
+.reevit-confirming[data-phase="long"] .reevit-confirming-text { animation: reevit-l-fade .22s var(--rv-ease) both; }
+.reevit-shimmer { position: relative; overflow: hidden; margin-top: 18px; border-top: 1px solid var(--rv-ln); }
+.reevit-shimmer div { display: flex; justify-content: space-between; align-items: center; height: 41px; border-bottom: 1px solid var(--rv-ln); }
+.reevit-shimmer i { height: 10px; border-radius: 5px; background: var(--rv-ln); }
+.reevit-shimmer::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--rv-bg) 70%, transparent) 50%, transparent 70%); animation: reevit-l-sweep 1.8s linear infinite; }
+.reevit-confirming:not([data-phase="checking"]) .reevit-shimmer::after { animation-duration: 3s; }
+@keyframes reevit-l-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
 /* bank transfer */
 .reevit-bank { list-style: none; margin: 0; padding: 0; }
 .reevit-bank li { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--rv-ln); }
@@ -267,6 +278,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .reevit-root *, .reevit-root *::before, .reevit-root *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  .reevit-root .reevit-shimmer::after { display: none; }
 }
 
 /* Mobile money network marks keep their real colours: buyers recognise their network by colour. */
