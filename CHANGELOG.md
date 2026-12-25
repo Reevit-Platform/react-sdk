@@ -1,4 +1,4 @@
-# @reevit/react — Unreleased
+# @reevit/react — 0.15.1 (2026-12-25)
 
 - **Confirming your payment** shows the coming receipt as shimmering lines in place of the spinner. After 8 seconds it names the provider it is waiting for, and after 45 seconds it says the buyer can close the checkout.
 - A payment that clears a few seconds after the provider window closes is now usually picked up sooner. Checks follow a timetable that fits the server's limit on asking the provider, where every other check used to arrive too early to count.
