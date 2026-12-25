@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { isDefinitiveFailure, isPaymentFailure, pollPaymentStatus } from './pollPaymentStatus';
+import { CONFIRM_TIMETABLE_MS, isDefinitiveFailure, isPaymentFailure, pollPaymentStatus } from './pollPaymentStatus';
 
 describe('pollPaymentStatus', () => {
   beforeEach(() => {
@@ -88,6 +88,43 @@ describe('pollPaymentStatus', () => {
     expect(await outcome).toEqual({ kind: 'aborted' });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(check).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows a timetable counted from startedAt, skipping times already past', async () => {
+    const startedAt = Date.now();
+    await vi.advanceTimersByTimeAsync(2_800); // the first check took this long
+    const at: number[] = [];
+    const check = vi.fn(async () => { at.push(Date.now() - startedAt); return { data: { status: 'pending' } }; });
+    const outcome = pollPaymentStatus({ check, signal: new AbortController().signal, startedAt, timetableMs: [2_500, 6_000, 9_500], timeoutMs: 20_000 });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await outcome).toEqual({ kind: 'timeout' });
+    expect(at).toEqual([6_000, 9_500, 22_800]); // the last one is the deadline check
+  });
+
+  it('keeps to the timetable however slow the answers are', async () => {
+    const startedAt = Date.now();
+    const at: number[] = [];
+    const check = vi.fn(async () => {
+      at.push(Date.now() - startedAt);
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      return { data: { status: 'pending' } };
+    });
+    const controller = new AbortController();
+    const outcome = pollPaymentStatus({ check, signal: controller.signal, startedAt, timetableMs: CONFIRM_TIMETABLE_MS });
+    await vi.advanceTimersByTimeAsync(60_000);
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await outcome).toEqual({ kind: 'aborted' });
+    expect(at).toEqual(CONFIRM_TIMETABLE_MS.filter((ms) => ms < 60_000));
+  });
+
+  it('asks the provider at most 6 times a minute, under the backend gate', () => {
+    const asked: number[] = [];
+    for (const ms of [0, ...CONFIRM_TIMETABLE_MS]) {
+      if (asked.length === 0 || ms - asked[asked.length - 1] >= 5_000) asked.push(ms);
+    }
+    expect(asked.filter((ms) => ms < 60_000)).toEqual([0, 6_000, 13_000, 22_000, 34_000, 47_000]);
+    expect(asked.filter((ms) => ms >= 60_000).length).toBeLessThanOrEqual(6);
   });
 
   it('ignores an answer that arrives after an abort', async () => {

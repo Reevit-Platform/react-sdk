@@ -16,6 +16,7 @@ import { createDirectChargeClient, type BankDetails, type PublicAttempt } from '
 import { MomoWaitPanel, MomoCodePanel, MomoFailurePanel, formatPayerPhone, NETWORK_LABEL } from './DirectMomo';
 import { BankDetailsPanel, BankConfirmingPanel, BankNotSeenPanel, BankFailurePanel } from './DirectBank';
 import { MobileMoneyForm } from './MobileMoneyForm';
+import { ConfirmingPanel } from './ConfirmingPanel';
 import { LoadingState } from './LoadingState';
 import { MethodList, METHOD_LABEL } from './MethodList';
 import { PanelHead } from './PanelHead';
@@ -895,7 +896,7 @@ export function ReevitCheckout({
       case 'processing':
         return <LoadingState title="Processing payment" message="Please don’t close this window." />;
       case 'confirming':
-        return <LoadingState title="Confirming your payment" message="This can take a minute. You don’t need to pay again." />;
+        return <ConfirmingPanel provider={pspName} />;
       case 'unconfirmed':
         return <UnconfirmedPanel onDone={handleClose} />;
       case 'receipt':

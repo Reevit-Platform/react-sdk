@@ -788,8 +788,17 @@ describe('ReevitCheckout never treats a pending payment as paid', () => {
   it('at the deadline shows a non-retry still-confirming panel and calls neither onSuccess nor onError', async () => {
     const { onSuccess, onError, onStateChange, onOpenChange } = await providerSaysPaid(() => ({ id: 'pay_mock_1', amount: 75500, currency: 'GHS', status: 'pending' }));
 
-    await advance(119_000);
-    expect(screen.getByRole('heading', { name: 'Confirming your payment' })).toBeTruthy();
+    const heading = screen.getByRole('heading', { name: 'Confirming your payment' });
+    await advance(7_900);
+    expect(heading.textContent).toBe('Confirming your payment');
+    await advance(200);
+    expect(heading.textContent).toBe('Waiting for Paystack');
+    expect(document.querySelector('.reevit-confirming [role="status"]')?.textContent).toContain('Paystack is taking longer than usual');
+    await advance(37_000);
+    expect(heading.textContent).toBe('Still waiting for Paystack');
+    expect(heading.isConnected).toBe(true); // same node, so the shell's focus stays put
+    await advance(73_900);
+    expect(screen.getByRole('heading', { name: 'Still waiting for Paystack' })).toBeTruthy();
     await advance(6_000);
 
     expect(screen.getByText('We’re still confirming this payment')).toBeTruthy();

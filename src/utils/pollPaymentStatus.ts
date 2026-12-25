@@ -24,6 +24,13 @@ export interface PollPaymentStatusOptions<T extends PolledPayment> {
   signal: AbortSignal;
   /** Wait between checks, and before the first one unless `immediate`. Default 4000. */
   intervalMs?: number;
+  /**
+   * When to check, in ms after `startedAt`, instead of every `intervalMs`. Times
+   * already past are skipped; after the last one only the deadline check is left.
+   */
+  timetableMs?: readonly number[];
+  /** What `timetableMs` counts from. Default: when polling starts. */
+  startedAt?: number;
   /** Give up after this long. Default 120000, the STK prompt's lifetime. */
   timeoutMs?: number;
   /** Longest wait after consecutive errors. Default 16000. */
@@ -50,6 +57,21 @@ export function isDefinitiveFailure(error: unknown): boolean {
   return typeof status === 'number' && status >= 400 && status < 500 && !INCONCLUSIVE_CLIENT_ERRORS.has(status);
 }
 
+/**
+ * When to re-check a payment the provider window said was paid, in ms after the
+ * first check. The backend asks the provider at most every 5 s and 6 times a minute
+ * per payment; any other call only reads the stored status. So the checks come in
+ * pairs: one that may reach the provider, then one inside its 5 s window that picks
+ * up a webhook without spending the allowance.
+ */
+export const CONFIRM_TIMETABLE_MS: readonly number[] = [
+  2_500, 6_000, 9_500, 13_000, 17_000, 22_000, 26_000, 34_000, 38_000, 47_000, 51_000,
+  61_000, 65_000, 74_000, 78_000, 88_000, 92_000, 102_000, 106_000, 115_000,
+];
+
+/** Shortest wait between an answer and the next check. */
+const MIN_WAIT_MS = 1_000;
+
 /** Resolves false when the signal aborts first. */
 function sleep(ms: number, signal: AbortSignal): Promise<boolean> {
   return new Promise((resolve) => {
@@ -72,10 +94,18 @@ export async function pollPaymentStatus<T extends PolledPayment = PolledPayment>
   timeoutMs = 120_000,
   maxBackoffMs = 16_000,
   immediate = false,
+  timetableMs,
+  startedAt = Date.now(),
 }: PollPaymentStatusOptions<T>): Promise<PollOutcome<T>> {
   const deadline = Date.now() + timeoutMs;
+  const nextWait = () => {
+    if (!timetableMs) return intervalMs;
+    const elapsed = Date.now() - startedAt;
+    const next = timetableMs.find((ms) => ms >= elapsed + MIN_WAIT_MS);
+    return next === undefined ? Infinity : next - elapsed;
+  };
   let failures = 0;
-  let wait = immediate ? 0 : intervalMs;
+  let wait = immediate ? 0 : nextWait();
 
   for (;;) {
     const remaining = deadline - Date.now();
@@ -97,7 +127,7 @@ export async function pollPaymentStatus<T extends PolledPayment = PolledPayment>
       if (status === 'succeeded') return { kind: 'succeeded', data: result.data };
       if (isPaymentFailure(status)) return { kind: 'failed', status: status as string, data: result.data };
       failures = 0;
-      wait = intervalMs;
+      wait = nextWait();
     } else {
       failures += 1;
       wait = Math.min(intervalMs * 2 ** failures, maxBackoffMs);
