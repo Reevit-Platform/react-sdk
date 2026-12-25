@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useCallback, useState } from 'react';
-import { LoadingState } from '../components/LoadingState';
+import { WaitingPanel } from '../components/WaitingPanel';
 
 declare global {
   interface Window {
@@ -184,7 +184,7 @@ export function MonnifyBridge({
   }, [autoOpen, openMonnify, onError]);
 
   if (isLoading) {
-    return <LoadingState variant="line" title="Opening Monnify…" />;
+    return <WaitingPanel kind="window" provider="Monnify" />;
   }
 
   if (!autoOpen && isReady) {
@@ -201,5 +201,5 @@ export function MonnifyBridge({
     );
   }
 
-  return null;
+  return <WaitingPanel kind="window" provider="Monnify" opened />;
 }

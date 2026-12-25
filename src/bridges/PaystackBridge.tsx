@@ -3,9 +3,10 @@
  * Handles integration with Paystack popup checkout
  */
 
-import { useEffect, useCallback, useRef } from 'react';
+import { useEffect, useCallback, useRef, useState } from 'react';
 import type { PaymentResult, PaymentError } from '../types';
-import { LoadingState } from '../components/LoadingState';
+import { WaitingPanel } from '../components/WaitingPanel';
+import { providerIcon } from '../utils/providerMarks';
 
 declare global {
   interface Window {
@@ -111,6 +112,7 @@ export function PaystackBridge({
   autoStart = true,
 }: PaystackBridgeProps) {
   const initialized = useRef(false);
+  const [opened, setOpened] = useState(false);
 
   const startPayment = useCallback(async () => {
     try {
@@ -197,6 +199,7 @@ export function PaystackBridge({
           ...callbacks,
         });
       }
+      setOpened(true);
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to initialize Paystack';
       const error: PaymentError = {
@@ -216,7 +219,7 @@ export function PaystackBridge({
     }
   }, [autoStart, startPayment]);
 
-  return <LoadingState variant="line" title="Opening Paystack…" />;
+  return <WaitingPanel kind="window" provider="Paystack" logo={providerIcon('paystack')} opened={opened} />;
 }
 
 // Export utility for manual initialization

@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { LoadingState } from '../components/LoadingState';
+import { WaitingPanel } from '../components/WaitingPanel';
 import { Scope } from '../components/Scope';
 import { formatMoney } from '../utils';
 
@@ -303,7 +303,7 @@ export function StripeBridge({
   return (
     <Scope dark={dark}>
       <div className="reevit-stripe-bridge" data-reevit="stripe">
-        {isLoading && <LoadingState variant="line" title="Opening Stripe…" />}
+        {isLoading && <WaitingPanel kind="card" provider="Stripe" amountText={formattedAmount} />}
 
         <div
           ref={containerRef}
@@ -323,16 +323,11 @@ export function StripeBridge({
               data-reevit="cta"
               onClick={handleSubmit}
               disabled={isLoading || isSubmitting}
+              aria-busy={isSubmitting || undefined}
             >
-              {isSubmitting ? (
-                <>
-                  <span className="reevit-spin" aria-hidden="true" />
-                  <span>Processing…</span>
-                </>
-              ) : (
-                <>Pay {formattedAmount}</>
-              )}
+              Pay {formattedAmount}
             </button>
+            <span className="reevit-sr" role="status">{isSubmitting ? 'Processing payment' : ''}</span>
 
             {onCancel && (
               <button

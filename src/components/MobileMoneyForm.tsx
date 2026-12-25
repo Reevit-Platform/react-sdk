@@ -188,9 +188,10 @@ export function MobileMoneyForm({
 
         {notice && <p className="reevit-status" data-reevit="status" role="status" aria-live="polite">{notice}</p>}
 
-        <button type="submit" className="reevit-cta" data-reevit="cta" disabled={isLoading}>
-          {isLoading ? 'Please wait' : submitLabel}
+        <button type="submit" className="reevit-cta" data-reevit="cta" disabled={isLoading} aria-busy={isLoading || undefined}>
+          {submitLabel}
         </button>
+        <span className="reevit-sr" role="status">{isLoading ? 'Please wait' : ''}</span>
         {!hideCancel && (
           <button type="button" className="reevit-cta-secondary" onClick={onCancel} disabled={isLoading}>
             Back

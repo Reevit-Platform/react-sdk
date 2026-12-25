@@ -10,7 +10,6 @@ import type { BankDetails } from '../api/direct';
 import type { BankFailure, DirectBank } from '../hooks/useDirectBank';
 import { currencyExponent } from '../utils';
 import { CopyIcon } from './icons';
-import { LoadingState } from './LoadingState';
 import { PanelHead } from './PanelHead';
 import { Scope } from './Scope';
 import { useCountdown } from './DirectMomo';
@@ -127,7 +126,7 @@ export function BankDetailsPanel({ bank, details, currency, amountText, onBack, 
             <p className="reevit-expiry">
               <span data-reevit="status" role="status" aria-live="polite">{bank.notice ?? 'These details have expired.'}</span>
             </p>
-            <button type="button" className="reevit-cta" data-reevit="cta" data-first="" disabled={bank.busy} onClick={() => void bank.newDetails()}>
+            <button type="button" className="reevit-cta" data-reevit="cta" data-first="" disabled={bank.busy} aria-busy={bank.busy || undefined} onClick={() => void bank.newDetails()}>
               Get new details
             </button>
           </>
@@ -147,11 +146,6 @@ export function BankDetailsPanel({ bank, details, currency, amountText, onBack, 
       </div>
     </Scope>
   );
-}
-
-/** The beat between "I've sent it" and the answer. */
-export function BankConfirmingPanel() {
-  return <LoadingState title="Confirming your transfer" message="This usually takes a moment." />;
 }
 
 /** The provider has not seen the transfer yet. */

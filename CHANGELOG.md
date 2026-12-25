@@ -1,3 +1,13 @@
+# @reevit/react — Unreleased
+
+- **Every wait is drawn as the screen that comes next.** Preparing the checkout shows the method list as shimmering rows, opening a provider shows its window, and card fields, bank details and the M-Pesa prompt load in their own shape. The spinners are gone.
+- The amount is left out until it is known. It used to read 0.00 while the checkout was loading.
+- After 8 seconds, a wait says that it is taking longer than usual, and names the provider when there is one.
+- Buttons keep their label while they work, for example "Pay GHS 755.00", and screen readers are told what is happening.
+- Approving on a phone shows a running bar where there is no countdown. Bank transfers use the same confirming screen as other payments.
+- With reduced motion, the placeholders stay still.
+- The default trigger button says "Pay" until the amount is known. It used to say "Pay GHS 0.00".
+
 # @reevit/react — 0.15.1 (2026-12-25)
 
 - **Confirming your payment** shows the coming receipt as shimmering lines in place of the spinner. After 8 seconds it names the provider it is waiting for, and after 45 seconds it says the buyer can close the checkout.

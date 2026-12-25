@@ -14,10 +14,10 @@ import { useDirectCharge, FAILOVER_DONE, type DirectInput } from '../hooks/useDi
 import { useDirectBank } from '../hooks/useDirectBank';
 import { createDirectChargeClient, type BankDetails, type PublicAttempt } from '../api/direct';
 import { MomoWaitPanel, MomoCodePanel, MomoFailurePanel, formatPayerPhone, NETWORK_LABEL } from './DirectMomo';
-import { BankDetailsPanel, BankConfirmingPanel, BankNotSeenPanel, BankFailurePanel } from './DirectBank';
+import { BankDetailsPanel, BankNotSeenPanel, BankFailurePanel } from './DirectBank';
 import { MobileMoneyForm } from './MobileMoneyForm';
 import { ConfirmingPanel } from './ConfirmingPanel';
-import { LoadingState } from './LoadingState';
+import { WaitingPanel } from './WaitingPanel';
 import { MethodList, METHOD_LABEL } from './MethodList';
 import { PanelHead } from './PanelHead';
 import { CheckoutShell, type FooterProvider } from './CheckoutShell';
@@ -28,14 +28,9 @@ import { FlutterwaveBridge, flutterwaveTxRef } from '../bridges/FlutterwaveBridg
 import { MonnifyBridge } from '../bridges/MonnifyBridge';
 import { MPesaBridge } from '../bridges/MPesaBridge';
 import { StripeBridge } from '../bridges/StripeBridge';
-import { formatAmount, formatMoney, getCountryFromCurrency, resolveAssetSrc } from '../utils';
+import { formatAmount, formatMoney, getCountryFromCurrency } from '../utils';
+import { PROVIDER_MARKS, providerIcon } from '../utils/providerMarks';
 
-import flutterwaveLogo from '../assets/providers/flutterwave.png';
-import hubtelLogo from '../assets/providers/hubtel.png';
-import monnifyLogo from '../assets/providers/monnify.png';
-import mpesaWordmark from '../assets/providers/mpesa-wordmark.png';
-import paystackLogo from '../assets/providers/paystack.png';
-import stripeLogo from '../assets/providers/stripe.png';
 
 // Context for nested components
 interface ReevitContextValue {
@@ -55,15 +50,6 @@ export function useReevitContext() {
 }
 
 /** Footer mark per provider. Wordmarks sit a touch shorter than icons so they read at the same weight. */
-const PROVIDER_FOOTER: Record<string, { src: string | undefined; kind: 'icon' | 'word' }> = {
-  paystack: { src: resolveAssetSrc(paystackLogo), kind: 'icon' },
-  hubtel: { src: resolveAssetSrc(hubtelLogo), kind: 'icon' },
-  flutterwave: { src: resolveAssetSrc(flutterwaveLogo), kind: 'icon' },
-  monnify: { src: resolveAssetSrc(monnifyLogo), kind: 'word' },
-  mpesa: { src: resolveAssetSrc(mpesaWordmark), kind: 'word' },
-  stripe: { src: resolveAssetSrc(stripeLogo), kind: 'word' },
-};
-
 /** Order the method list is shown in. */
 const METHOD_ORDER: PaymentMethod[] = ['card', 'mobile_money', 'bank_transfer', 'apple_pay', 'google_pay'];
 
@@ -261,6 +247,8 @@ export function ReevitCheckout({
   }, [paymentIntent, paymentMethods]);
 
   const displayAmount = paymentIntent?.amount ?? amount ?? 0;
+  // Zero is never a real price here: it means the amount is still with the server.
+  const amountKnown = displayAmount > 0;
   const displayCurrency = paymentIntent?.currency ?? currency ?? 'GHS';
 
   /** The union of methods across every connected provider, in display order. */
@@ -633,7 +621,7 @@ export function ReevitCheckout({
     </span>
   ) : !isControlled ? (
     <button className="reevit-trigger-btn" onClick={handleOpen}>
-      Pay {formatAmount(displayAmount, displayCurrency)}
+      {amountKnown ? `Pay ${formatAmount(displayAmount, displayCurrency)}` : 'Pay'}
     </button>
   ) : null;
 
@@ -727,7 +715,7 @@ export function ReevitCheckout({
       providerOptions[0]?.provider ||
       ''
     ).toLowerCase();
-    const mark = PROVIDER_FOOTER[id];
+    const mark = PROVIDER_MARKS[id];
     if (!mark?.src) return null;
     return { id, name: titleCase(id), src: mark.src, kind: mark.kind };
   }, [paymentIntent?.recommendedPsp, providerOptions, selectedProvider]);
@@ -892,9 +880,9 @@ export function ReevitCheckout({
   const renderContent = () => {
     switch (view) {
       case 'loading':
-        return <LoadingState title="Preparing checkout" />;
+        return <WaitingPanel kind="list" />;
       case 'processing':
-        return <LoadingState title="Processing payment" message="Please don’t close this window." />;
+        return <ConfirmingPanel provider={pspName} kind="charge" />;
       case 'confirming':
         return <ConfirmingPanel provider={pspName} />;
       case 'unconfirmed':
@@ -978,7 +966,7 @@ export function ReevitCheckout({
         return (
           <>
             <PanelHead title="Bank transfer" onBack={soleBank ? undefined : handlePanelBack} />
-            <LoadingState variant="line" title="Getting account details…" />
+            <WaitingPanel kind="bank" amountText={amountText} accountName={displayCurrency === 'NGN'} />
           </>
         );
       case 'bank':
@@ -992,7 +980,7 @@ export function ReevitCheckout({
           />
         ) : null;
       case 'bank-conf':
-        return <BankConfirmingPanel />;
+        return <ConfirmingPanel provider={pspName} kind="transfer" />;
       case 'bank-miss':
         return <BankNotSeenPanel bank={bank} />;
       case 'bank-fail':
@@ -1009,7 +997,12 @@ export function ReevitCheckout({
         return (
           <>
             {pspLower !== 'mpesa' && <PanelHead title={methodLabel} onBack={handlePanelBack} />}
-            <LoadingState variant="line" title={`Opening ${pspName}…`} />
+            <WaitingPanel
+              kind={pspLower === 'mpesa' ? 'prompt' : pspLower === 'stripe' ? 'card' : 'window'}
+              provider={pspName}
+              logo={providerIcon(pspLower)}
+              amountText={amountText}
+            />
           </>
         );
       case 'bridge':
@@ -1036,7 +1029,8 @@ export function ReevitCheckout({
           brandName={brandName || 'Checkout'}
           hasBrandName={!!brandName}
           logoUrl={resolvedTheme?.logoUrl}
-          amountText={amountText}
+          amountText={amountKnown ? amountText : undefined}
+          pending={view === 'loading'}
           orderRef={orderRef}
           footerProvider={footerProvider}
           viewKey={panelView}

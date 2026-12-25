@@ -3,10 +3,11 @@
  * Handles integration with Flutterwave payment modal
  */
 
-import { useEffect, useCallback, useRef } from 'react';
+import { useEffect, useCallback, useRef, useState } from 'react';
 import { currencyExponent, toMinorUnits } from '@reevit/core';
 import type { PaymentResult, PaymentError } from '../types';
-import { LoadingState } from '../components/LoadingState';
+import { WaitingPanel } from '../components/WaitingPanel';
+import { providerIcon } from '../utils/providerMarks';
 
 declare global {
   interface Window {
@@ -135,6 +136,7 @@ export function FlutterwaveBridge({
   autoStart = true,
 }: FlutterwaveBridgeProps) {
   const initialized = useRef(false);
+  const [opened, setOpened] = useState(false);
 
   const startPayment = useCallback(async () => {
     try {
@@ -195,6 +197,7 @@ export function FlutterwaveBridge({
           onClose();
         },
       });
+      setOpened(true);
     } catch (err) {
       const error: PaymentError = {
         code: 'PSP_ERROR',
@@ -231,7 +234,7 @@ export function FlutterwaveBridge({
     }
   }, [autoStart, startPayment]);
 
-  return <LoadingState variant="line" title="Opening Flutterwave…" />;
+  return <WaitingPanel kind="window" provider="Flutterwave" logo={providerIcon('flutterwave')} opened={opened} />;
 }
 
 export { loadFlutterwaveScript };
