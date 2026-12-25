@@ -23,7 +23,10 @@ interface CheckoutShellProps {
   logoUrl?: string;
   /** True when brandName is a real company name (drives the initial fallback). */
   hasBrandName: boolean;
-  amountText: string;
+  /** Left out until the amount is known. */
+  amountText?: string;
+  /** The checkout is still loading: draw what is unknown as placeholders. */
+  pending?: boolean;
   orderRef?: string;
   footerProvider?: FooterProvider | null;
   /** Changes whenever a new view mounts; moves focus into it. */
@@ -46,6 +49,7 @@ export function CheckoutShell({
   logoUrl,
   hasBrandName,
   amountText,
+  pending = false,
   orderRef,
   footerProvider,
   viewKey,
@@ -56,6 +60,7 @@ export function CheckoutShell({
   onLeave,
   children,
 }: CheckoutShellProps) {
+  const brandPending = pending && !hasBrandName && !logoUrl;
   const titleId = useId();
   const confirmTitleId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -157,19 +162,25 @@ export function CheckoutShell({
             <i className="reevit-grabber" aria-hidden="true" />
             <header className="reevit-header" data-reevit="header" {...inertProps}>
               <div className="reevit-brand">
-                {logoUrl ? (
+                {brandPending ? (
+                  <span className="reevit-brand-ph reevit-sweep" aria-hidden="true"><i className="reevit-ph" /><i className="reevit-ph" /></span>
+                ) : logoUrl ? (
                   <img className="reevit-brand-logo" src={logoUrl} alt="" />
                 ) : hasBrandName ? (
                   <span className="reevit-brand-initial" aria-hidden="true">{brandName.charAt(0).toUpperCase()}</span>
                 ) : null}
-                <h1 className="reevit-title" id={titleId} data-reevit="title">{brandName}</h1>
+                <h1 className={brandPending ? 'reevit-title reevit-sr' : 'reevit-title'} id={titleId} data-reevit="title">{brandName}</h1>
               </div>
               <button type="button" className="reevit-close" data-reevit="close" aria-label="Close checkout" onClick={onRequestClose}>
                 <CloseIcon />
               </button>
             </header>
             <div className="reevit-summary" {...inertProps}>
-              <span className="reevit-amount reevit-mono" data-reevit="amount">{amountText}</span>
+              {amountText ? (
+                <span className="reevit-amount reevit-mono" data-reevit="amount">{amountText}</span>
+              ) : pending ? (
+                <span className="reevit-amount-ph reevit-sweep" aria-hidden="true"><i className="reevit-ph" /></span>
+              ) : null}
               {orderRef && <span className="reevit-ref" data-reevit="ref">{orderRef}</span>}
             </div>
             <div className="reevit-body" ref={bodyRef} data-reevit="body" {...inertProps}>{children}</div>

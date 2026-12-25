@@ -6,10 +6,10 @@
  */
 
 import { useEffect, useState } from 'react';
-import { CONFIRMING_PHASES, SHIMMER_ROWS, confirmingCopy, type ConfirmingPhase } from '../utils/confirming';
+import { CONFIRMING_PHASES, SHIMMER_ROWS, confirmingCopy, type ConfirmingKind, type ConfirmingPhase } from '../utils/confirming';
 import { Scope } from './Scope';
 
-export function ConfirmingPanel({ provider }: { provider: string }) {
+export function ConfirmingPanel({ provider, kind = 'payment' }: { provider: string; kind?: ConfirmingKind }) {
   const [phase, setPhase] = useState<ConfirmingPhase>('checking');
 
   useEffect(() => {
@@ -17,7 +17,7 @@ export function ConfirmingPanel({ provider }: { provider: string }) {
     return () => timers.forEach(clearTimeout);
   }, []);
 
-  const { title, message } = confirmingCopy(phase, provider);
+  const { title, message } = confirmingCopy(phase, provider, kind);
 
   return (
     <Scope>
@@ -32,7 +32,7 @@ export function ConfirmingPanel({ provider }: { provider: string }) {
           ))}
         </div>
         {/* The shell announces the first title; only later changes are announced here. */}
-        <span className="reevit-sr" role="status">{phase === 'checking' ? '' : `${title}. ${message}`}</span>
+        <span className="reevit-sr" role="status">{phase === 'checking' || kind === 'charge' ? '' : `${title}. ${message}`}</span>
       </div>
     </Scope>
   );

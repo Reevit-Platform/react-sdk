@@ -143,11 +143,11 @@ export function MPesaBridge({
   return (
     <Scope>
       <div className="reevit-wait" data-reevit="mpesa-waiting" data-payment-id={paymentId}>
-        <span className="reevit-spin reevit-spin--lg" aria-hidden="true" />
         <h2 className="reevit-panel-title" tabIndex={-1} data-reevit="panel-title">Approve on your phone</h2>
         <p className="reevit-text">
           Check <span className="reevit-mono">{shownPhone}</span> for an M-Pesa prompt.
         </p>
+        <div className="reevit-bar reevit-bar--run" aria-hidden="true"><i /></div>
         <p className="reevit-status" data-reevit="status" role="status" aria-live="polite">Waiting for your approval…</p>
         {onChangeNumber && (
           <div className="reevit-links">

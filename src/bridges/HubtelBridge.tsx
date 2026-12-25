@@ -10,7 +10,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { PaymentMethod, PaymentResult, PaymentError } from '../types';
 import { matchesPaymentConfirmation } from '@reevit/core';
 import { createReevitClient } from '../api/client';
-import { LoadingState } from '../components/LoadingState';
+import { WaitingPanel } from '../components/WaitingPanel';
+import { providerIcon } from '../utils/providerMarks';
 import { Scope } from '../components/Scope';
 import {
   openHubtelCheckoutUrl,
@@ -144,11 +145,7 @@ export function HubtelBridge({
     );
   }
 
-  if (stage === 'open') {
-    return <LoadingState variant="line" title="Complete your payment with Hubtel" />;
-  }
-
-  return <LoadingState variant="line" title="Opening Hubtel…" />;
+  return <WaitingPanel kind="window" provider="Hubtel" logo={providerIcon('hubtel')} opened={stage === 'open'} />;
 }
 
 /**

@@ -59,14 +59,13 @@ export function MomoWaitPanel({ charge, phoneText, network, now }: WaitProps) {
   return (
     <Scope>
       <div className="reevit-wait" data-reevit="momo-wait" data-payment-id={charge.attempt?.id}>
-        <span className="reevit-spin reevit-spin--lg" aria-hidden="true" />
         <h2 className="reevit-panel-title" tabIndex={-1} data-reevit="panel-title">Approve on your phone</h2>
         <p className="reevit-text">
           Check <span className="reevit-mono">{phoneText}</span> for a {label} prompt.
         </p>
         <div className="reevit-countdown">
           <span className="reevit-mono" data-reevit="countdown" role="timer" aria-label="Time left">{mmss(seconds)}</span>
-          <div className="reevit-bar" aria-hidden="true"><i style={{ transform: `scaleX(${fraction})` }} /></div>
+          <div className="reevit-bar reevit-sweep" aria-hidden="true"><i style={{ transform: `scaleX(${fraction})` }} /></div>
         </div>
         <p className="reevit-status" data-reevit="status" role="status" aria-live="polite">{status}</p>
         <button
@@ -75,6 +74,7 @@ export function MomoWaitPanel({ charge, phoneText, network, now }: WaitProps) {
           data-reevit="cta"
           data-first=""
           disabled={charge.checking}
+          aria-busy={charge.checking || undefined}
           onClick={() => void charge.check()}
         >
           I’ve approved
@@ -159,9 +159,10 @@ export function MomoCodePanel({ charge }: CodeProps) {
             </div>
             {charge.codeError && <p className="reevit-error" id={`${id}-error`} role="alert">{charge.codeError}</p>}
           </div>
-          <button type="submit" className="reevit-cta" data-reevit="cta" disabled={!ready || busy}>
-            {busy ? 'Please wait' : 'Continue'}
+          <button type="submit" className="reevit-cta" data-reevit="cta" disabled={!ready || busy} aria-busy={busy || undefined}>
+            Continue
           </button>
+          <span className="reevit-sr" role="status">{busy ? 'Please wait' : ''}</span>
           <div className="reevit-links">
             <button type="button" className="reevit-link" data-reevit="change-number" onClick={charge.useAnotherNumber}>
               Use another number
