@@ -1,4 +1,4 @@
-# @reevit/react — Unreleased
+# @reevit/react — 0.15.2 (2026-12-25)
 
 - **Every wait is drawn as the screen that comes next.** Preparing the checkout shows the method list as shimmering rows, opening a provider shows its window, and card fields, bank details and the M-Pesa prompt load in their own shape. The spinners are gone.
 - The amount is left out until it is known. It used to read 0.00 while the checkout was loading.
